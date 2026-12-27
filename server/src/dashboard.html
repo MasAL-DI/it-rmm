@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Support RMM Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    .card { background: #1e293b; border-radius: 8px; padding: 16px; margin-bottom: 16px; border: 1px solid #334155; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 0.9rem; }
+    button { background: #2563eb; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin: 2px; font-size: 0.8rem; }
+    button:hover { background: #1d4ed8; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    pre { background: #020617; padding: 12px; border-radius: 6px; overflow-x: auto; max-height: 250px; font-size: 0.85rem; }
+    .badge { padding: 2px 8px; border-radius: 99px; font-size: 0.75rem; background: #16a34a; color: white; }
+  </style>
+</head>
+<body>
+  <h1>IT Support RMM Dashboard (Skala Kecil)</h1>
+
+  <div class="card">
+    <strong>PC Terhubung (Online)</strong>
+    <table id="agents-table">
+      <thead>
+        <tr>
+          <th>Hostname</th>
+          <th>OS</th>
+          <th>CPU</th>
+          <th>RAM</th>
+          <th>Disk C: Sisa</th>
+          <th>Uptime</th>
+          <th>Aksi Quick-Fix</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <strong>Log Hasil Perintah Terakhir</strong>
+    <pre id="output-log">Belum ada perintah yang dijalankan...</pre>
+  </div>
+
+  <script>
+    async function refresh() {
+      const res = await fetch('/api/agents');
+      const data = await res.json();
+      const tbody = document.querySelector('#agents-table tbody');
+      tbody.innerHTML = '';
+
+      if (data.agents.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7">Belum ada PC karyawan yang terhubung...</td></tr>';
+      }
+
+      data.agents.forEach(a => {
+        const uptimeHrs = (a.metrics.uptime_secs / 3600).toFixed(1);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="badge">ON</span> <strong>${a.hostname}</strong></td>
+          <td>${a.metrics.os_name}</td>
+          <td>${a.metrics.cpu_usage.toFixed(1)}%</td>
+          <td>${a.metrics.ram_used_mb} / ${a.metrics.ram_total_mb} MB</td>
+          <td>${a.metrics.disk_c_free_gb.toFixed(1)} / ${a.metrics.disk_c_total_gb.toFixed(1)} GB</td>
+          <td>${uptimeHrs} jam</td>
+          <td>
+            <button onclick="sendCmd('${a.hostname}', {action:'FlushDns'})">Flush DNS</button>
+            <button onclick="sendCmd('${a.hostname}', {action:'RestartSpooler'})">Restart Spooler</button>
+            <button onclick="sendCmd('${a.hostname}', {action:'ClearPrintQueue'})">Clear Print Queue</button>
+            <button onclick="sendCmd('${a.hostname}', {action:'ClearTemp'})">Clear Temp</button>
+            <button onclick="sendCmd('${a.hostname}', {action:'TopProcesses'})">Top Proses</button>
+            <button onclick="pingTarget('${a.hostname}')">Ping Test</button>
+            <button class="danger" onclick="killPid('${a.hostname}')">Kill PID</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      if (data.last_log) {
+        document.getElementById('output-log').textContent = data.last_log;
+      }
+    }
+
+    async function sendCmd(hostname, payload) {
+      await fetch(`/api/agents/${encodeURIComponent(hostname)}/cmd`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      setTimeout(refresh, 800);
+    }
+
+    function pingTarget(hostname) {
+      const target = prompt('Masukkan IP / domain tujuan ping:', '8.8.8.8');
+      if (target) sendCmd(hostname, { action: 'PingTest', target });
+    }
+
+    function killPid(hostname) {
+      const pid = prompt('Masukkan PID proses yang ingin dimatikan:');
+      if (pid && !isNaN(pid)) sendCmd(hostname, { action: 'KillProcess', pid: parseInt(pid, 10) });
+    }
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
